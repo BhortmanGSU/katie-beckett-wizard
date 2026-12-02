@@ -173,28 +173,39 @@ export async function buildDayInTheLifePdf(profile: Profile, todayStr: string): 
     y -= 9;
   }
 
-  if (y < 95) {
-    page = doc.addPage([612, 792]);
-    y = 735;
+  // Skip adding an automatic sign-off if the parent's letter already includes one near the end
+  const tail = (profile.health.dayInTheLife || '').slice(-450);
+  const hasClosing = /\b(sincerely|respectfully|warmly|cordially|best regards|thank you for your time)\s*,/i.test(tail);
+  if (!hasClosing) {
+    if (y < 95) {
+      page = doc.addPage([612, 792]);
+      y = 735;
+    }
+    y -= 10;
+    page.drawText('Sincerely,', { x: left, y, size: 10.5, font, color: CHARCOAL });
+    y -= 20;
+    page.drawText(sanitize(fullName(profile.applicant) || 'Parent / Guardian'), {
+      x: left,
+      y,
+      size: 11,
+      font: bold,
+      color: CHARCOAL,
+    });
+    y -= 15;
+    page.drawText(
+      sanitize([formatPhone(profile.applicant.phone), profile.applicant.email].filter(Boolean).join('  |  ')),
+      { x: left, y, size: 9.5, font, color: MUTED },
+    );
   }
-  y -= 10;
-  page.drawText('Sincerely,', { x: left, y, size: 10.5, font, color: CHARCOAL });
-  y -= 20;
-  page.drawText(sanitize(fullName(profile.applicant) || 'Parent / Guardian'), {
-    x: left,
-    y,
-    size: 11,
-    font: bold,
-    color: CHARCOAL,
-  });
-  y -= 15;
-  page.drawText(
-    sanitize([profile.applicant.phone, profile.applicant.email].filter(Boolean).join('  |  ')),
-    { x: left, y, size: 9.5, font, color: MUTED },
-  );
 
   doc.setTitle('Day in the Life Statement');
   return doc.save();
+}
+
+function formatPhone(raw: string): string {
+  const d = (raw ?? '').replace(/\D/g, '');
+  if (d.length === 10) return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
+  return (raw ?? '').trim();
 }
 
 function normalizeBytes(raw: Uint8Array | ArrayBuffer | ArrayLike<number>): Uint8Array {
@@ -546,7 +557,7 @@ export async function buildSubmissionCoverSheet(
 
   const lines = [
     ['Applicant (Child):', `${fullName(profile.child) || '-'}   (DOB: ${usDate(profile.child.dob) || '-'})`],
-    ['Parent / Guardian:', `${fullName(profile.applicant) || '-'}   |   ${profile.applicant.phone || '-'}`],
+    ['Parent / Guardian:', `${fullName(profile.applicant) || '-'}   |   ${formatPhone(profile.applicant.phone) || '-'}`],
     ['Address:', `${formatAddress(profile.mailingAddress) || '-'}   (${profile.county ? `${profile.county} County` : 'GA'})`],
     ['Submit To:', `${GEORGIA_RULES.submission.teamName}, ${GEORGIA_RULES.submission.addressLines.join(', ')}`],
     ['Fax / Phone:', `Fax: ${GEORGIA_RULES.submission.fax}   |   Phone: ${GEORGIA_RULES.submission.phone}`],

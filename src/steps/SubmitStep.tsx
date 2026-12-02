@@ -53,6 +53,9 @@ export function SubmitStep({
   const [error, setError] = useState('');
   const [mergeWarnings, setMergeWarnings] = useState<string[]>([]);
   const [readyPdf, setReadyPdf] = useState<ReadyPdf | null>(null);
+  const uploadedForm94 = docs.filter((d) => d.slotId === 'form-94');
+  // Default to the wizard-filled Form 94 whenever the parent already signed/approved it in Step 6
+  const [useUploadedForm94, setUseUploadedForm94] = useState(() => !approvedForms['form-94'] && uploadedForm94.length > 0);
 
   useEffect(() => {
     return () => {
@@ -119,10 +122,12 @@ export function SubmitStep({
       const parts: PacketItem[] = [];
       const labels: string[] = [];
 
-      // Use uploaded signed copy of a form if present; otherwise include our generated filled form
+      // Use uploaded signed copy of a form if present; for Form 94, respect the parent's choice
+      // so an accidentally uploaded blank template never overrides the wizard's filled Form 94.
       for (const form of GEORGIA_RULES.forms) {
         const uploaded = docs.filter((d) => d.slotId === form.id);
-        if (uploaded.length > 0) {
+        const shouldUseUploaded = uploaded.length > 0 && (form.id !== 'form-94' || useUploadedForm94);
+        if (shouldUseUploaded) {
           for (const u of uploaded) {
             parts.push({ name: u.fileName, bytes: u.bytes, mime: u.mimeType });
             labels.push(`${form.code} (uploaded: ${u.fileName})`);
@@ -290,6 +295,28 @@ export function SubmitStep({
           Combines a neat cover sheet, your filled official Georgia forms (using your uploaded doctor-signed copies
           wherever you uploaded them), your “Day in the Life” letter, and every supporting PDF/photo into one packet.
         </p>
+        {uploadedForm94.length > 0 && (
+          <div className="callout warm" style={{ marginBottom: '0.85rem' }}>
+            <strong>Form 94 choice:</strong> You uploaded <code>{uploadedForm94[0].fileName}</code> in Step 5, and this
+            wizard also filled Form 94 for you.
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+              <button
+                type="button"
+                className={`chip-btn ${!useUploadedForm94 ? 'selected' : ''}`}
+                onClick={() => setUseUploadedForm94(false)}
+              >
+                Use wizard’s auto-filled Form 94 (Recommended)
+              </button>
+              <button
+                type="button"
+                className={`chip-btn ${useUploadedForm94 ? 'selected' : ''}`}
+                onClick={() => setUseUploadedForm94(true)}
+              >
+                Use my uploaded Form 94 instead
+              </button>
+            </div>
+          </div>
+        )}
         <div style={{ display: 'flex', gap: '0.7rem', flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={downloadCompletePacket}>
             {busy === 'complete'

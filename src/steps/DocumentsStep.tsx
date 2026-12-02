@@ -179,12 +179,24 @@ export function DocumentsStep({
               </p>
             )}
 
+            {slot.id === 'form-94' && (
+              <div className="callout" style={{ marginBottom: '0.6rem' }}>
+                <strong>Leave this empty if you want the wizard’s auto-filled Form 94.</strong> Only upload a file here
+                if you filled out and signed Form 94 separately on paper.
+              </div>
+            )}
+
             {isBusy && <div className="callout">{busyMsg}</div>}
 
             {slotDocs.map((doc) => {
               const badge = BADGE_FOR[doc.freshness.status];
               return (
                 <div key={doc.id} className="sub-row" style={{ marginTop: '0.6rem', marginBottom: 0 }}>
+                  {slot.id === 'form-94' && (
+                    <div style={{ fontSize: '0.84rem', color: 'var(--warn, #9a6700)', fontWeight: 700, marginBottom: '0.45rem' }}>
+                      ⚠ Note: Uploading a Form 94 here can replace the wizard’s filled Form 94. Remove this if it’s a blank template.
+                    </div>
+                  )}
                   <div className="sub-row-head" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
                     <div>
                       <strong>{doc.fileName}</strong>{' '}

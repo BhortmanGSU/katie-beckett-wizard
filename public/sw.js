@@ -3,7 +3,7 @@
 // families can work 100% offline at the doctor's office or hospital.
 // Never caches /api/* calls (those stay live when paired with the desktop app).
 
-const CACHE_NAME = 'kb-helper-v7';
+const CACHE_NAME = 'kb-helper-v8';
 
 const PRECACHE_URLS = [
   './',
