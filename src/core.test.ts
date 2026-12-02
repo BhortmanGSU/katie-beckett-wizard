@@ -2,12 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
+import * as mupdf from 'mupdf';
 import { checkDocumentFreshness } from './docs/freshness';
 import { computeDeadlines } from './deadlines/engine';
 import { buildIcsCalendar } from './deadlines/ics';
 import { fillForm } from './forms/fill';
 import { FORM_MAPS } from './forms/maps';
+import { form94Map } from './forms/maps/form94';
 import { sampleProfile } from './fixtures/sampleProfile';
+import { formatSsn } from './profile';
 import { GEORGIA_RULES } from './rules/ga';
 import { decryptBackup, encryptBackup } from './storage/crypto';
 import { todayIso } from './utils/download';
@@ -113,7 +116,13 @@ describe('Encrypted backup round-trip', () => {
 });
 
 describe('Official Georgia PDF form filling', () => {
-  it('fills all 4 official Georgia PDFs without error and preserves page counts', async () => {
+  it('formats 9-digit bare SSNs as XXX-XX-XXXX', () => {
+    expect(formatSsn('555019999')).toBe('555-01-9999');
+    expect(formatSsn('555-01-9999')).toBe('555-01-9999');
+    expect(formatSsn('')).toBe('');
+  });
+
+  it('fills all 4 official Georgia PDFs without error (appending continuation sheets only when needed)', async () => {
     const profile = sampleProfile();
     for (const [id, map] of Object.entries(FORM_MAPS)) {
       const tpl = fs.readFileSync(path.resolve(`public/forms/ga/${id}.pdf`));
@@ -125,7 +134,127 @@ describe('Official Georgia PDF form filling', () => {
         draftDoctorSections: true,
       });
       const out = await PDFDocument.load(filled);
-      expect(out.getPageCount()).toBe(orig.getPageCount());
+      expect(out.getPageCount()).toBeGreaterThanOrEqual(orig.getPageCount());
+    }
+  });
+
+  it('does not copy the applying child parent-in-home flags onto other children in a blended family on Form 94', () => {
+    const profile = sampleProfile();
+    profile.fatherInHome = 'yes';
+    profile.motherInHome = 'no';
+    profile.household = [
+      {
+        id: 'hh-partner',
+        firstName: 'Taylor',
+        middleInitial: '',
+        lastName: 'Brooks',
+        suffix: '',
+        dob: '1988-06-14',
+        sex: 'F',
+        race: 'White',
+        relationship: 'Partner',
+        ssn: '',
+        citizenOrQualified: 'yes',
+        needsCoverage: 'no',
+      },
+      {
+        id: 'hh-partner-son',
+        firstName: 'Jordan',
+        middleInitial: '',
+        lastName: 'Brooks',
+        suffix: '',
+        dob: '2016-09-02',
+        sex: 'M',
+        race: 'White',
+        relationship: 'Partner Son',
+        ssn: '',
+        citizenOrQualified: 'yes',
+        needsCoverage: 'no',
+        fatherInHome: 'no',
+        motherInHome: 'yes',
+      },
+      {
+        id: 'hh-stepchild-unset',
+        firstName: 'Riley',
+        middleInitial: '',
+        lastName: 'Brooks',
+        suffix: '',
+        dob: '2018-11-20',
+        sex: 'F',
+        race: 'White',
+        relationship: 'Step-daughter',
+        ssn: '',
+        citizenOrQualified: 'yes',
+        needsCoverage: 'no',
+      },
+    ];
+
+    const ctx = {
+      profile,
+      signDate: '12/02/2026',
+      parentSignature: null,
+      draftDoctorSections: true,
+    };
+    const valOf = (label: string) => {
+      const f = form94Map.fields.find((x) => x.kind === 'text' && x.label === label);
+      if (!f || f.kind !== 'text') throw new Error(`Missing field ${label}`);
+      return f.value(ctx);
+    };
+
+    // Row 2 = applying child (inherits fatherInHome=Y, motherInHome=N)
+    expect(valOf('Row 2 Father')).toBe('Y');
+    expect(valOf('Row 2 Mother')).toBe('N');
+    // Row 3 = partner (adult: blank)
+    expect(valOf('Row 3 Father')).toBe('');
+    expect(valOf('Row 3 Mother')).toBe('');
+    // Row 4 = partner's son (explicitly Father=N, Mother=Y)
+    expect(valOf('Row 4 Father')).toBe('N');
+    expect(valOf('Row 4 Mother')).toBe('Y');
+    // Row 5 = step-daughter with unset flags (stays blank, never guesses)
+    expect(valOf('Row 5 Father')).toBe('');
+    expect(valOf('Row 5 Mother')).toBe('');
+  });
+
+  it('appends clean Continuation Sheets with full untruncated text when long narratives overflow medical forms', async () => {
+    const profile = sampleProfile();
+    const longNeed =
+      'Severe oral-motor/feeding/swallowing/dysphagia disorder requiring specialized pediatric medical formula, continuous feeding supervision, and skilled caregiver monitoring throughout the day and night without exception.';
+    profile.health.systems.nutrition = { has: true, description: longNeed };
+    profile.health.history =
+      'Complex lifelong neurodevelopmental and gastrointestinal history beginning in early infancy with surgical repair for congenital obstruction, followed by global developmental delay, severe oral aversion, and recurrent emesis. Child is non-speaking and requires continuous multidisciplinary medical oversight across neurology, gastroenterology, and audiology, intensive daily behavioral and feeding interventions, specialized pediatric medical formula supplementation, and 24-hour line-of-sight skilled supervision to maintain safety and prevent hospitalization.';
+    profile.health.prognosis =
+      'Chronic lifelong complex neurodevelopmental and feeding disorder requiring continuous intensive multidisciplinary therapies, specialized nutritional supplementation, and constant skilled caregiver supervision to prevent regression.';
+
+    for (const id of ['dma-706', 'dma-6a', 'dma-704'] as const) {
+      const tpl = fs.readFileSync(path.resolve(`public/forms/ga/${id}.pdf`));
+      const orig = await PDFDocument.load(tpl, { ignoreEncryption: true });
+      const filled = await fillForm(tpl, FORM_MAPS[id], {
+        profile,
+        signDate: '12/02/2026',
+        parentSignature: null,
+        draftDoctorSections: true,
+      });
+      const out = await PDFDocument.load(filled);
+      expect(out.getPageCount()).toBeGreaterThan(orig.getPageCount());
+
+      // Verify Continuation Sheet contains the complete untruncated narrative
+      const mdoc = mupdf.Document.openDocument(filled, 'application/pdf');
+      const lastPageText = mdoc
+        .loadPage(mdoc.countPages() - 1)
+        .toStructuredText('preserve-whitespace')
+        .asText()
+        .replace(/\s+/g, ' ');
+      expect(lastPageText).toContain('Continuation Sheet');
+      if (id === 'dma-706') {
+        expect(lastPageText).toContain('oral-motor/feeding/swallowing/dysphagia');
+        expect(lastPageText).toContain('throughout the day and night without exception.');
+      }
+      if (id === 'dma-6a') {
+        expect(lastPageText).toContain('prevent hospitalization.');
+      }
+      if (id === 'dma-704') {
+        expect(lastPageText).toContain('prevent regression.');
+      }
     }
   });
 });

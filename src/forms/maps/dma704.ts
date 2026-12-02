@@ -14,6 +14,7 @@ function fmtMoney(s: string): string {
 
 export const dma704Map: FormMap = {
   formId: 'dma-704',
+  formTitle: 'DMA-704 — Cost-Effectiveness Form',
   fields: [
     {
       kind: 'text',
@@ -42,7 +43,9 @@ export const dma704Map: FormMap = {
       x: 120,
       y: 585,
       size: 9.5,
-      maxWidth: 425,
+      minSize: 7.5,
+      maxWidth: 416,
+      overflowTitle: 'Complete Diagnosis List',
       value: ({ profile }) =>
         profile.health.diagnoses.map((d) => (d.icd ? `${d.name} (${d.icd})` : d.name)).join('; '),
     },
@@ -53,7 +56,9 @@ export const dma704Map: FormMap = {
       x: 120,
       y: 557,
       size: 9.5,
-      maxWidth: 425,
+      minSize: 7.5,
+      maxWidth: 416,
+      overflowTitle: 'Prognosis',
       section: 'doctor',
       value: ({ profile }) => profile.health.prognosis,
     },
@@ -169,17 +174,28 @@ export const dma704Map: FormMap = {
       kind: 'text',
       label: 'Comments',
       page: 0,
+      firstLineX: 128,
+      firstLineWidth: 410,
       x: 68,
-      y: 290,
+      y: 306,
       size: 9,
-      maxWidth: 475,
-      maxLines: 5,
-      lineHeight: 13,
+      minSize: 7.5,
+      maxWidth: 470,
+      maxLines: 4,
+      lineHeight: 26,
+      overflowTitle: 'Additional Comments',
       section: 'doctor',
-      value: ({ profile }) =>
-        profile.health.otherHealthServices
-          ? `Home services requested: ${profile.health.otherHealthServices}. ${profile.health.rehabServices ? `Therapies: ${profile.health.rehabServices}.` : ''}`
-          : '',
+      value: ({ profile }) => {
+        const clean = (s: string) => s.trim().replace(/\.+$/, '');
+        const parts: string[] = [];
+        if (profile.health.otherHealthServices.trim()) {
+          parts.push(`Home services requested: ${clean(profile.health.otherHealthServices)}.`);
+        }
+        if (profile.health.rehabServices.trim()) {
+          parts.push(`Therapies: ${clean(profile.health.rehabServices)}.`);
+        }
+        return parts.join(' ');
+      },
     },
   ],
 };

@@ -269,10 +269,11 @@ export async function buildSubmissionCoverSheet(
   todayStr: string,
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const page = doc.addPage([612, 792]);
+  let page = doc.addPage([612, 792]);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const left = 54;
+  const maxW = 504;
   let y = 735;
 
   page.drawText('Georgia TEFRA / Katie Beckett Medicaid Application Packet', {
@@ -297,22 +298,42 @@ export async function buildSubmissionCoverSheet(
   ];
   for (const [k, v] of lines) {
     page.drawText(k, { x: left, y, size: 10, font: bold, color: CHARCOAL });
-    page.drawText(sanitize(v), { x: left + 112, y, size: 10, font, color: CHARCOAL });
-    y -= 18;
+    const wrapped = wrap(sanitize(v), font, 10, maxW - 112);
+    wrapped.forEach((ln, idx) => {
+      page.drawText(ln, { x: left + 112, y: y - idx * 14, size: 10, font, color: CHARCOAL });
+    });
+    y -= Math.max(1, wrapped.length) * 14 + 5;
   }
 
-  y -= 12;
+  y -= 10;
   page.drawText('Documents Included in This Packet:', { x: left, y, size: 11, font: bold, color: TEAL });
   y -= 18;
   for (const item of includedLabels) {
-    page.drawText(`[X]  ${sanitize(item)}`, { x: left + 8, y, size: 10, font, color: CHARCOAL });
-    y -= 16;
+    const wrapped = wrap(`[X]  ${sanitize(item)}`, font, 10, maxW - 8);
+    for (const ln of wrapped) {
+      if (y < 72) {
+        page = doc.addPage([612, 792]);
+        y = 735;
+      }
+      page.drawText(ln, { x: left + 8, y, size: 10, font, color: CHARCOAL });
+      y -= 14.5;
+    }
+    y -= 2;
   }
 
-  y -= 18;
-  page.drawText(
+  y -= 14;
+  for (const ln of wrap(
     'Note: Please confirm receipt by calling the Centralized Katie Beckett Team at 678-248-7449 a few days after mailing or faxing.',
-    { x: left, y, size: 9, font, color: MUTED },
-  );
+    font,
+    9,
+    maxW,
+  )) {
+    if (y < 54) {
+      page = doc.addPage([612, 792]);
+      y = 735;
+    }
+    page.drawText(ln, { x: left, y, size: 9, font, color: MUTED });
+    y -= 13;
+  }
   return doc.save();
 }

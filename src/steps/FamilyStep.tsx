@@ -296,11 +296,11 @@ export function FamilyStep({ profile, onChange, onBack, onNext }: Props) {
 
         <div className="grid-3" style={{ marginBottom: '1rem' }}>
           <div className="field">
-            <label>Does the child’s mother live in the home?</label>
+            <label>Does your applying child’s mother live in the home?</label>
             <YN value={profile.motherInHome} onChange={(v) => onChange({ ...profile, motherInHome: v })} />
           </div>
           <div className="field">
-            <label>Does the child’s father live in the home?</label>
+            <label>Does your applying child’s father live in the home?</label>
             <YN value={profile.fatherInHome} onChange={(v) => onChange({ ...profile, fatherInHome: v })} />
           </div>
           <div className="field">
@@ -328,7 +328,7 @@ export function FamilyStep({ profile, onChange, onBack, onNext }: Props) {
               </div>
               <div className="field">
                 <label>Relationship to you</label>
-                <input value={m.relationship} onChange={(e) => updateHousehold(m.id, { relationship: e.target.value })} placeholder="Spouse, Son, Daughter..." />
+                <input value={m.relationship} onChange={(e) => updateHousehold(m.id, { relationship: e.target.value })} placeholder="Partner, Son, Partner's child..." />
               </div>
               <div className="field">
                 <label>Date of birth</label>
@@ -345,6 +345,46 @@ export function FamilyStep({ profile, onChange, onBack, onNext }: Props) {
               <div className="field">
                 <label>Needs Medicaid?</label>
                 <YN value={m.needsCoverage} onChange={(v) => updateHousehold(m.id, { needsCoverage: v })} />
+              </div>
+              <div className="field">
+                <label>If this is a child: does THEIR mother live here?</label>
+                <div className="yn-group">
+                  <button
+                    type="button"
+                    className={`chip-btn ${m.motherInHome === 'yes' ? 'selected' : ''}`}
+                    onClick={() => updateHousehold(m.id, { motherInHome: m.motherInHome === 'yes' ? '' : 'yes' })}
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip-btn ${m.motherInHome === 'no' ? 'selected' : ''}`}
+                    onClick={() => updateHousehold(m.id, { motherInHome: m.motherInHome === 'no' ? '' : 'no' })}
+                  >
+                    No
+                  </button>
+                </div>
+                <small>Leave unselected for adults.</small>
+              </div>
+              <div className="field">
+                <label>If this is a child: does THEIR father live here?</label>
+                <div className="yn-group">
+                  <button
+                    type="button"
+                    className={`chip-btn ${m.fatherInHome === 'yes' ? 'selected' : ''}`}
+                    onClick={() => updateHousehold(m.id, { fatherInHome: m.fatherInHome === 'yes' ? '' : 'yes' })}
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip-btn ${m.fatherInHome === 'no' ? 'selected' : ''}`}
+                    onClick={() => updateHousehold(m.id, { fatherInHome: m.fatherInHome === 'no' ? '' : 'no' })}
+                  >
+                    No
+                  </button>
+                </div>
+                <small>Leave unselected for adults.</small>
               </div>
             </div>
           </div>

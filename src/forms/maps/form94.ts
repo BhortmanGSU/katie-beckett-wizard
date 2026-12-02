@@ -1,5 +1,5 @@
-import { formatAddress, fullName, usDate, type Profile } from '../../profile';
-import type { FieldSpec, FormMap } from '../types';
+import { formatAddress, formatSsn, fullName, usDate, type Profile } from '../../profile';
+import type { ContinuationItem, FieldSpec, FormMap } from '../types';
 
 interface PersonRow {
   firstName: string;
@@ -31,7 +31,7 @@ function householdRows(p: Profile): PersonRow[] {
       dob: usDate(p.applicant.dob),
       relationship: 'Self',
       needsCoverage: 'N',
-      ssn: p.applicant.ssn,
+      ssn: formatSsn(p.applicant.ssn),
       citizen: yn(p.applicant.citizenOrQualified),
       fatherInHome: '',
       motherInHome: '',
@@ -47,14 +47,15 @@ function householdRows(p: Profile): PersonRow[] {
       dob: usDate(p.child.dob),
       relationship: 'Child',
       needsCoverage: 'Y',
-      ssn: p.child.ssn,
+      ssn: formatSsn(p.child.ssn),
       citizen: yn(p.child.citizenOrQualified),
       fatherInHome: yn(p.fatherInHome),
       motherInHome: yn(p.motherInHome),
     },
   ];
   for (const m of p.household) {
-    const isChild = /son|daughter|child|step/i.test(m.relationship);
+    // Never guess or copy the applying child's parent status onto another child
+    // (e.g., a partner's child or step-child in a blended family). Only fill if explicitly set.
     rows.push({
       firstName: m.firstName,
       middleInitial: m.middleInitial,
@@ -65,18 +66,18 @@ function householdRows(p: Profile): PersonRow[] {
       dob: usDate(m.dob),
       relationship: m.relationship,
       needsCoverage: yn(m.needsCoverage),
-      ssn: m.ssn,
+      ssn: formatSsn(m.ssn),
       citizen: yn(m.citizenOrQualified),
-      fatherInHome: isChild ? yn(p.fatherInHome) : '',
-      motherInHome: isChild ? yn(p.motherInHome) : '',
+      fatherInHome: yn(m.fatherInHome ?? ''),
+      motherInHome: yn(m.motherInHome ?? ''),
     });
   }
   return rows.slice(0, 7);
 }
 
 const householdTableFields: FieldSpec[] = Array.from({ length: 7 }, (_, i) => i).flatMap((i): FieldSpec[] => {
-  // Table rows sit below the header (y~394) down to ~258, ~19.5pt per row
-  const y = 376 - i * 19.5;
+  // Printed table borders run from y=385.8 down to y=262.6 (17.6pt per row across 7 rows)
+  const y = 374.5 - i * 17.65;
   const get = (p: Profile) => householdRows(p)[i];
   return [
     { kind: 'text', label: `Row ${i + 1} First`, page: 1, x: 30, y, size: 8, maxWidth: 74, value: ({ profile }) => get(profile)?.firstName ?? '' },
@@ -127,6 +128,30 @@ function incomeRowFields(
 
 export const form94Map: FormMap = {
   formId: 'form-94',
+  formTitle: 'Form 94 — Georgia Medicaid Application',
+  extraContinuations: ({ profile }): ContinuationItem[] => {
+    const out: ContinuationItem[] = [];
+    if (profile.household.length > 5) {
+      const extra = profile.household.slice(5);
+      out.push({
+        title: 'Additional Household Members (beyond Page 2 table)',
+        body: extra
+          .map((m) =>
+            [
+              fullName(m),
+              m.relationship && `Rel: ${m.relationship}`,
+              m.dob && `DOB: ${usDate(m.dob)}`,
+              m.sex && `Sex: ${m.sex}`,
+              `Needs coverage: ${m.needsCoverage || 'N'}`,
+            ]
+              .filter(Boolean)
+              .join(' | '),
+          )
+          .join('\n'),
+      });
+    }
+    return out;
+  },
   fields: [
     // ---------- PAGE 1 ----------
     { kind: 'check', label: 'Child under 19', page: 0, x: 282, y: 546, size: 8.5, when: () => true },
@@ -229,7 +254,9 @@ export const form94Map: FormMap = {
       x: 348,
       y: 51,
       size: 7.5,
+      minSize: 7,
       maxWidth: 132,
+      overflowTitle: 'Private Health Insurance Company & Policy Number',
       value: ({ profile }) =>
         profile.insurance.childHasPrivate === 'yes'
           ? [profile.insurance.company, profile.insurance.policyNumber].filter(Boolean).join(' / ')

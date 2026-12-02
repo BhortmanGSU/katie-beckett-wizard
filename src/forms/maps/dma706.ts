@@ -1,5 +1,5 @@
-import { BODY_SYSTEMS, fullName, usDate, type BodySystem } from '../../profile';
-import type { FieldSpec, FormMap } from '../types';
+import { BODY_SYSTEMS, formatSsn, fullName, usDate, type BodySystem } from '../../profile';
+import type { ContinuationItem, FieldSpec, FormMap } from '../types';
 
 const SYSTEM_Y: Record<BodySystem, number> = {
   cardiovascular: 523,
@@ -15,6 +15,9 @@ const SYSTEM_Y: Record<BodySystem, number> = {
   other: 385,
 };
 
+// On DMA-706 Page 1, the printed underline for "Description of Skilled Nursing Needs"
+// runs from x=216 to x=466 (~250pt). Keep text strictly inside 248pt and send any
+// longer narrative automatically to an attached Continuation Sheet in full 10pt type.
 const systemFields: FieldSpec[] = BODY_SYSTEMS.flatMap((s): FieldSpec[] => {
   const y = SYSTEM_Y[s.id];
   return [
@@ -35,7 +38,9 @@ const systemFields: FieldSpec[] = BODY_SYSTEMS.flatMap((s): FieldSpec[] => {
       x: 218,
       y: y + 1,
       size: 8.5,
-      maxWidth: 350,
+      minSize: 7.5,
+      maxWidth: 248,
+      overflowTitle: `Current Needs — ${s.label}`,
       section: 'doctor',
       value: ({ profile }) => (profile.health.systems[s.id]?.has ? profile.health.systems[s.id].description : ''),
     },
@@ -44,6 +49,19 @@ const systemFields: FieldSpec[] = BODY_SYSTEMS.flatMap((s): FieldSpec[] => {
 
 export const dma706Map: FormMap = {
   formId: 'dma-706',
+  formTitle: 'DMA-706 — Medical Necessity / Level of Care Statement',
+  extraContinuations: ({ profile }): ContinuationItem[] => {
+    const items: ContinuationItem[] = [];
+    if (profile.health.hospitalizations.length > 1) {
+      items.push({
+        title: 'All Hospitalizations (Last 12 Months)',
+        body: profile.health.hospitalizations
+          .map((h) => [usDate(h.date), h.hospital, h.reason, h.duration].filter(Boolean).join(' — '))
+          .join('; '),
+      });
+    }
+    return items;
+  },
   fields: [
     {
       kind: 'text',
@@ -73,18 +91,22 @@ export const dma706Map: FormMap = {
       y: 731,
       size: 9.5,
       maxWidth: 100,
-      value: ({ profile }) => profile.child.ssn,
+      value: ({ profile }) => formatSsn(profile.child.ssn),
     },
     {
       kind: 'text',
       label: 'Diagnosis',
       page: 0,
-      x: 92,
+      firstLineX: 92,
+      firstLineWidth: 472,
+      x: 38,
       y: 717,
       size: 9,
-      maxWidth: 475,
+      minSize: 7.5,
+      maxWidth: 526,
       maxLines: 2,
       lineHeight: 14,
+      overflowTitle: 'Complete Diagnosis List',
       value: ({ profile }) =>
         profile.health.diagnoses.map((d) => (d.icd ? `${d.name} (${d.icd})` : d.name)).join('; '),
     },
@@ -93,8 +115,8 @@ export const dma706Map: FormMap = {
       label: 'Nursing facility level of care',
       page: 0,
       x: 50,
-      y: 666,
-      size: 8,
+      y: 669,
+      size: 6,
       section: 'doctor',
       when: ({ profile }) => profile.health.levelOfCare === 'nursing',
     },
@@ -104,7 +126,7 @@ export const dma706Map: FormMap = {
       page: 0,
       x: 50,
       y: 651,
-      size: 8,
+      size: 6,
       section: 'doctor',
       when: ({ profile }) => profile.health.levelOfCare === 'icf',
     },
@@ -115,9 +137,11 @@ export const dma706Map: FormMap = {
       x: 38,
       y: 607,
       size: 8.5,
-      maxWidth: 535,
+      minSize: 7.5,
+      maxWidth: 528,
       maxLines: 2,
       lineHeight: 14,
+      overflowTitle: 'Medical History',
       section: 'doctor',
       value: ({ profile }) => profile.health.history,
     },
@@ -186,12 +210,16 @@ export const dma706Map: FormMap = {
       kind: 'text',
       label: 'Comments',
       page: 0,
-      x: 94,
+      firstLineX: 94,
+      firstLineWidth: 372,
+      x: 38,
       y: 289,
       size: 8.5,
-      maxWidth: 460,
+      minSize: 7.5,
+      maxWidth: 428,
       maxLines: 2,
       lineHeight: 14,
+      overflowTitle: 'Additional Comments & Therapies',
       value: ({ profile }) => {
         const parts: string[] = [];
         if (profile.health.therapies.otherVisits) parts.push(`Other therapies: ${profile.health.therapies.otherVisits}`);

@@ -25,6 +25,8 @@ export interface HouseholdMember {
   needsCoverage: YesNo;
   ssn: string;
   citizenOrQualified: YesNo;
+  fatherInHome?: YesNo;
+  motherInHome?: YesNo;
 }
 
 export interface Diagnosis {
@@ -388,6 +390,13 @@ export function ageOn(dobIso: string, on: Date = new Date()): number | null {
   const m = on.getMonth() - dob.getMonth();
   if (m < 0 || (m === 0 && on.getDate() < dob.getDate())) age--;
   return age;
+}
+
+/** Format 9 bare digits as XXX-XX-XXXX; otherwise return trimmed input as-is. */
+export function formatSsn(s: string): string {
+  const digits = (s ?? '').replace(/\D/g, '');
+  if (digits.length === 9) return `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}`;
+  return (s ?? '').trim();
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10);

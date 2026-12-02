@@ -1,5 +1,5 @@
-import { ageOn, formatAddress, fullName, usDate } from '../../profile';
-import type { FieldSpec, FormMap } from '../types';
+import { ageOn, formatAddress, formatSsn, fullName, usDate } from '../../profile';
+import type { ContinuationItem, FieldSpec, FormMap } from '../types';
 
 export interface CareFlag {
   id: string;
@@ -104,16 +104,16 @@ export const CARE_FLAGS: CareFlag[] = [
 ];
 
 const medRows: FieldSpec[] = [0, 1, 2, 3].flatMap((i): FieldSpec[] => {
-  const y = 313 - i * 10;
+  const y = 313.5 - i * 9.5;
   return [
     {
       kind: 'text',
       label: `Medication ${i + 1} name`,
       page: 0,
-      x: 28,
+      x: 24,
       y,
       size: 7.5,
-      maxWidth: 148,
+      maxWidth: 141,
       section: 'doctor',
       value: ({ profile }) => profile.health.medications[i]?.name ?? '',
     },
@@ -121,10 +121,10 @@ const medRows: FieldSpec[] = [0, 1, 2, 3].flatMap((i): FieldSpec[] => {
       kind: 'text',
       label: `Medication ${i + 1} dosage`,
       page: 0,
-      x: 180,
+      x: 172,
       y,
       size: 7.5,
-      maxWidth: 68,
+      maxWidth: 59,
       section: 'doctor',
       value: ({ profile }) => profile.health.medications[i]?.dosage ?? '',
     },
@@ -132,10 +132,10 @@ const medRows: FieldSpec[] = [0, 1, 2, 3].flatMap((i): FieldSpec[] => {
       kind: 'text',
       label: `Medication ${i + 1} route`,
       page: 0,
-      x: 252,
+      x: 238,
       y,
       size: 7.5,
-      maxWidth: 55,
+      maxWidth: 58,
       section: 'doctor',
       value: ({ profile }) => profile.health.medications[i]?.route ?? '',
     },
@@ -143,10 +143,10 @@ const medRows: FieldSpec[] = [0, 1, 2, 3].flatMap((i): FieldSpec[] => {
       kind: 'text',
       label: `Medication ${i + 1} frequency`,
       page: 0,
-      x: 308,
+      x: 304,
       y,
       size: 7.5,
-      maxWidth: 54,
+      maxWidth: 58,
       section: 'doctor',
       value: ({ profile }) => profile.health.medications[i]?.frequency ?? '',
     },
@@ -154,16 +154,16 @@ const medRows: FieldSpec[] = [0, 1, 2, 3].flatMap((i): FieldSpec[] => {
 });
 
 const procRows: FieldSpec[] = [0, 1, 2, 3].flatMap((i): FieldSpec[] => {
-  const y = 313 - i * 10;
+  const y = 313.5 - i * 9.5;
   return [
     {
       kind: 'text',
       label: `Procedure ${i + 1} type`,
       page: 0,
-      x: 374,
+      x: 370,
       y,
       size: 7.5,
-      maxWidth: 118,
+      maxWidth: 122,
       section: 'doctor',
       value: ({ profile }) => profile.health.procedures[i]?.type ?? '',
     },
@@ -174,7 +174,7 @@ const procRows: FieldSpec[] = [0, 1, 2, 3].flatMap((i): FieldSpec[] => {
       x: 496,
       y,
       size: 7.5,
-      maxWidth: 90,
+      maxWidth: 92,
       section: 'doctor',
       value: ({ profile }) => profile.health.procedures[i]?.frequency ?? '',
     },
@@ -194,6 +194,39 @@ const flagFields: FieldSpec[] = CARE_FLAGS.map((f) => ({
 
 export const dma6aMap: FormMap = {
   formId: 'dma-6a',
+  formTitle: 'Pediatric DMA-6(A) — Physician Recommendation',
+  extraContinuations: ({ profile, draftDoctorSections }): ContinuationItem[] => {
+    if (!draftDoctorSections) return [];
+    const items: ContinuationItem[] = [];
+    if (profile.health.diagnoses.length > 3) {
+      items.push({
+        title: 'Item 13 — Additional Diagnoses (#4+)',
+        body: profile.health.diagnoses
+          .slice(3)
+          .map((d, i) => `${i + 4}) ${d.name}${d.icd ? ` (${d.icd})` : ''}`)
+          .join('; '),
+      });
+    }
+    if (profile.health.medications.length > 4) {
+      items.push({
+        title: 'Item 14 — Additional Medications',
+        body: profile.health.medications
+          .slice(4)
+          .map((m) => [m.name, m.dosage, m.route, m.frequency].filter(Boolean).join(' — '))
+          .join('; '),
+      });
+    }
+    if (profile.health.procedures.length > 4) {
+      items.push({
+        title: 'Item 15 — Additional Diagnostic & Treatment Procedures',
+        body: profile.health.procedures
+          .slice(4)
+          .map((p) => [p.type, p.frequency].filter(Boolean).join(' — '))
+          .join('; '),
+      });
+    }
+    return items;
+  },
   fields: [
     // Program type
     { kind: 'check', label: 'Program: TEFRA/Katie Beckett', page: 0, x: 417, y: 762, size: 7, when: () => true },
@@ -247,7 +280,7 @@ export const dma6aMap: FormMap = {
       y: 688,
       size: 9,
       maxWidth: 145,
-      value: ({ profile }) => profile.child.ssn,
+      value: ({ profile }) => formatSsn(profile.child.ssn),
     },
     {
       kind: 'text',
@@ -416,10 +449,12 @@ export const dma6aMap: FormMap = {
       page: 0,
       x: 28,
       y: 425,
-      size: 8,
+      size: 7.75,
+      minSize: 7.25,
       maxWidth: 550,
       maxLines: 3,
-      lineHeight: 10,
+      lineHeight: 9.2,
+      overflowTitle: 'Item 12 — Medical History',
       section: 'doctor',
       value: ({ profile }) => profile.health.history,
     },
@@ -463,7 +498,9 @@ export const dma6aMap: FormMap = {
       x: 46,
       y: 367,
       size: 7.5,
-      maxWidth: 102,
+      minSize: 6.75,
+      maxWidth: 100,
+      overflowTitle: 'Item 13 — Diagnosis #1',
       section: 'doctor',
       value: ({ profile }) => profile.health.diagnoses[0]?.name ?? '',
     },
@@ -474,7 +511,9 @@ export const dma6aMap: FormMap = {
       x: 162,
       y: 367,
       size: 7.5,
-      maxWidth: 100,
+      minSize: 6.75,
+      maxWidth: 98,
+      overflowTitle: 'Item 13 — Diagnosis #2',
       section: 'doctor',
       value: ({ profile }) => profile.health.diagnoses[1]?.name ?? '',
     },
@@ -485,7 +524,9 @@ export const dma6aMap: FormMap = {
       x: 276,
       y: 367,
       size: 7.5,
-      maxWidth: 105,
+      minSize: 6.75,
+      maxWidth: 104,
+      overflowTitle: 'Item 13 — Diagnosis #3',
       section: 'doctor',
       value: ({ profile }) => profile.health.diagnoses[2]?.name ?? '',
     },
@@ -498,7 +539,9 @@ export const dma6aMap: FormMap = {
       x: 28,
       y: 247,
       size: 7.5,
+      minSize: 7,
       maxWidth: 158,
+      overflowTitle: 'Item 16 — Previous Hospitalizations',
       section: 'doctor',
       value: ({ profile }) =>
         profile.health.hospitalizations
@@ -512,7 +555,9 @@ export const dma6aMap: FormMap = {
       x: 196,
       y: 247,
       size: 7.5,
+      minSize: 7,
       maxWidth: 175,
+      overflowTitle: 'Item 16 — Rehabilitative / Habilitative Services',
       section: 'doctor',
       value: ({ profile }) => profile.health.rehabServices,
     },
@@ -523,7 +568,9 @@ export const dma6aMap: FormMap = {
       x: 382,
       y: 247,
       size: 7.5,
+      minSize: 7,
       maxWidth: 200,
+      overflowTitle: 'Item 16 — Other Health Services',
       section: 'doctor',
       value: ({ profile }) => profile.health.otherHealthServices,
     },
@@ -531,10 +578,11 @@ export const dma6aMap: FormMap = {
       kind: 'text',
       label: '16. Hospital Diagnosis 1',
       page: 0,
-      x: 100,
+      x: 98,
       y: 230,
       size: 7.5,
-      maxWidth: 120,
+      minSize: 6.5,
+      maxWidth: 94,
       section: 'doctor',
       value: ({ profile }) => profile.health.hospitalizations[0]?.reason ?? '',
     },
@@ -687,11 +735,13 @@ export const dma6aMap: FormMap = {
       label: '40. Remarks',
       page: 1,
       x: 237,
-      y: 491,
-      size: 8,
+      y: 495,
+      size: 7.5,
+      minSize: 7,
       maxWidth: 345,
       maxLines: 2,
-      lineHeight: 10,
+      lineHeight: 8,
+      overflowTitle: 'Item 40 — Behavior & Additional Remarks',
       section: 'doctor',
       value: ({ profile }) => profile.health.behaviorDescription,
     },
