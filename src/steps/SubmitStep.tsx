@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { fullName, type Profile } from '../profile';
 import { GEORGIA_RULES } from '../rules/ga';
 import {
@@ -6,10 +6,11 @@ import {
   buildDoctorPacket,
   buildFilledForm,
   buildSubmissionCoverSheet,
-  mergePdfsAndImages,
+  mergePacketItems,
+  type PacketItem,
 } from '../forms/packet';
 import type { StoredDocument } from '../storage/db';
-import { dataUrlToBytes, downloadBytes, todayIso, todayUs } from '../utils/download';
+import { canShareFiles, dataUrlToBytes, downloadBytes, shareBytes, todayIso, todayUs } from '../utils/download';
 
 interface Props {
   profile: Profile;
@@ -21,6 +22,19 @@ interface Props {
   draftDoctorSections: boolean;
   onBack: () => void;
   onJumpToStep: (idx: number) => void;
+}
+
+interface ReadyPdf {
+  label: string;
+  fileName: string;
+  bytes: Uint8Array;
+  url: string;
+  sizeText: string;
+}
+
+function formatSize(byteLength: number): string {
+  if (byteLength >= 1024 * 1024) return `${(byteLength / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(byteLength / 1024))} KB`;
 }
 
 export function SubmitStep({
@@ -35,22 +49,49 @@ export function SubmitStep({
   onJumpToStep,
 }: Props) {
   const [busy, setBusy] = useState('');
+  const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
+  const [mergeWarnings, setMergeWarnings] = useState<string[]>([]);
+  const [readyPdf, setReadyPdf] = useState<ReadyPdf | null>(null);
 
-  const sig = signatureDataUrl
-    ? { png: dataUrlToBytes(signatureDataUrl), width: signatureWidth, height: signatureHeight }
-    : null;
+  useEffect(() => {
+    return () => {
+      if (readyPdf?.url) URL.revokeObjectURL(readyPdf.url);
+    };
+  }, [readyPdf]);
+
+  let sig: { png: Uint8Array; width: number; height: number } | null = null;
+  if (signatureDataUrl) {
+    try {
+      sig = { png: dataUrlToBytes(signatureDataUrl), width: signatureWidth, height: signatureHeight };
+    } catch {
+      sig = null;
+    }
+  }
   const childSlug = (fullName(profile.child) || 'child').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+  const deliverPdf = (label: string, bytes: Uint8Array, fileName: string) => {
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+    setReadyPdf((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return { label, fileName, bytes, url, sizeText: formatSize(bytes.byteLength) };
+    });
+    downloadBytes(bytes, fileName, 'application/pdf');
+  };
 
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
+    setProgress('');
     setError('');
+    setMergeWarnings([]);
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong building the PDF.');
+      const msg = e instanceof Error ? e.message : 'Something went wrong building the PDF.';
+      setError(`Could not build PDF: ${msg}`);
     } finally {
       setBusy('');
+      setProgress('');
     }
   };
 
@@ -61,19 +102,21 @@ export function SubmitStep({
         parentSignature: sig,
         draftDoctorSections,
         approvedForms,
+        onProgress: setProgress,
       });
-      downloadBytes(bytes, `GA-Katie-Beckett-Doctor-Packet-${childSlug}-${todayIso()}.pdf`, 'application/pdf');
+      deliverPdf('Doctor’s Ready-to-Sign Packet', bytes, `GA-Katie-Beckett-Doctor-Packet-${childSlug}-${todayIso()}.pdf`);
     });
 
   const downloadDayInLife = () =>
     run('story', async () => {
+      setProgress('Building Day in the Life letter...');
       const bytes = await buildDayInTheLifePdf(profile, todayUs());
-      downloadBytes(bytes, `Day-in-the-Life-${childSlug}.pdf`, 'application/pdf');
+      deliverPdf('Day in the Life Letter', bytes, `Day-in-the-Life-${childSlug}.pdf`);
     });
 
   const downloadCompletePacket = () =>
     run('complete', async () => {
-      const parts: { name: string; bytes: Uint8Array; mime: string }[] = [];
+      const parts: PacketItem[] = [];
       const labels: string[] = [];
 
       // Use uploaded signed copy of a form if present; otherwise include our generated filled form
@@ -85,6 +128,7 @@ export function SubmitStep({
             labels.push(`${form.code} (uploaded: ${u.fileName})`);
           }
         } else {
+          setProgress(`Filling ${form.code}...`);
           const bytes = await buildFilledForm(form.id, profile, {
             signDate: todayUs(),
             parentSignature: approvedForms[form.id] ? sig : null,
@@ -97,6 +141,7 @@ export function SubmitStep({
 
       // Day in the life letter (generated if written and not uploaded separately)
       if (profile.health.dayInTheLife.trim() && !docs.some((d) => d.slotId === 'day-in-life')) {
+        setProgress('Creating Day in the Life statement...');
         const storyBytes = await buildDayInTheLifePdf(profile, todayUs());
         parts.push({ name: 'Day in the Life', bytes: storyBytes, mime: 'application/pdf' });
         labels.push('Parent "Day in the Life" Supporting Statement');
@@ -110,13 +155,31 @@ export function SubmitStep({
         labels.push(`${slot?.title ?? 'Supporting document'} (${d.fileName})`);
       }
 
+      setProgress('Creating packet cover sheet...');
       const cover = await buildSubmissionCoverSheet(profile, labels, todayUs());
-      const merged = await mergePdfsAndImages([
-        { name: 'Cover Sheet', bytes: cover, mime: 'application/pdf' },
-        ...parts,
-      ]);
-      downloadBytes(merged, `GA-Katie-Beckett-Complete-Packet-${childSlug}-${todayIso()}.pdf`, 'application/pdf');
+      const { bytes: merged, warnings: mWarnings } = await mergePacketItems(
+        [{ name: 'Cover Sheet', bytes: cover, mime: 'application/pdf' }, ...parts],
+        setProgress,
+      );
+      if (mWarnings.length > 0) setMergeWarnings(mWarnings);
+      deliverPdf(
+        'Complete Application Packet',
+        merged,
+        `GA-Katie-Beckett-Complete-Packet-${childSlug}-${todayIso()}.pdf`,
+      );
     });
+
+  const handleShareReady = async () => {
+    if (!readyPdf) return;
+    try {
+      const shared = await shareBytes(readyPdf.bytes, readyPdf.fileName, 'application/pdf', readyPdf.label);
+      if (!shared) downloadBytes(readyPdf.bytes, readyPdf.fileName, 'application/pdf');
+    } catch (e) {
+      // Ignore user cancelling native share sheet
+      if (e instanceof Error && e.name === 'AbortError') return;
+      downloadBytes(readyPdf.bytes, readyPdf.fileName, 'application/pdf');
+    }
+  };
 
   // Pre-flight checks
   const warnings: { text: string; step: number }[] = [];
@@ -149,6 +212,42 @@ export function SubmitStep({
       </div>
 
       {error && <div className="callout danger">{error}</div>}
+      {progress && <div className="callout">{progress}</div>}
+
+      {mergeWarnings.length > 0 && (
+        <div className="callout warm">
+          <strong>Your packet was built, with a quick note about {mergeWarnings.length} uploaded file(s):</strong>
+          <ul style={{ margin: '0.4rem 0 0 1.15rem', padding: 0, fontSize: '0.88rem' }}>
+            {mergeWarnings.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {readyPdf && (
+        <div className="callout sage">
+          <strong>
+            {readyPdf.label} is ready! ({readyPdf.sizeText})
+          </strong>
+          <div style={{ fontSize: '0.88rem', marginTop: '0.2rem' }}>
+            If your browser didn’t automatically save it, use one of the buttons below:
+          </div>
+          <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap', marginTop: '0.65rem' }}>
+            <a className="btn btn-primary btn-sm" href={readyPdf.url} download={readyPdf.fileName}>
+              Save PDF ({readyPdf.sizeText})
+            </a>
+            {canShareFiles() && (
+              <button type="button" className="btn btn-warm btn-sm" onClick={handleShareReady}>
+                Share / Save to Drive or Files
+              </button>
+            )}
+            <a className="btn btn-outline btn-sm" href={readyPdf.url} target="_blank" rel="noreferrer">
+              Open PDF
+            </a>
+          </div>
+        </div>
+      )}
 
       {/* Pre-flight check */}
       {warnings.length > 0 ? (
@@ -181,7 +280,7 @@ export function SubmitStep({
           pre-filled DMA-6A, DMA-706, and DMA-704 ready for your doctor to review and sign.
         </p>
         <button type="button" className="btn btn-warm" disabled={Boolean(busy)} onClick={downloadDoctorPacket}>
-          {busy === 'doctor' ? 'Building Doctor’s Packet...' : 'Download Doctor’s Ready-to-Sign Packet (PDF)'}
+          {busy === 'doctor' ? progress || 'Building Doctor’s Packet...' : 'Download Doctor’s Ready-to-Sign Packet (PDF)'}
         </button>
       </div>
 
@@ -193,7 +292,9 @@ export function SubmitStep({
         </p>
         <div style={{ display: 'flex', gap: '0.7rem', flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={downloadCompletePacket}>
-            {busy === 'complete' ? 'Building Complete Packet...' : 'Download Complete Application Packet (PDF)'}
+            {busy === 'complete'
+              ? progress || 'Building Complete Packet...'
+              : 'Download Complete Application Packet (PDF)'}
           </button>
           {profile.health.dayInTheLife.trim() && (
             <button type="button" className="btn btn-outline" disabled={Boolean(busy)} onClick={downloadDayInLife}>
@@ -245,7 +346,7 @@ export function SubmitStep({
           ← Back to Deadlines
         </button>
         <span style={{ fontSize: '0.88rem', color: 'var(--sage)', fontWeight: 700 }}>
-          Saved automatically on this computer ✓
+          Saved automatically on this device ✓
         </span>
       </div>
     </div>

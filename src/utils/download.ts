@@ -12,10 +12,26 @@ export function downloadBlob(blob: Blob, fileName: string) {
   const a = document.createElement('a');
   a.href = url;
   a.download = fileName;
+  a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  // Keep blob URL alive for 60s so mobile Download Managers never abort large PDFs
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export function canShareFiles(): boolean {
+  return typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined';
+}
+
+export async function shareBytes(bytes: Uint8Array, fileName: string, mime: string, title?: string): Promise<boolean> {
+  if (!canShareFiles()) return false;
+  const file = new File([bytes as BlobPart], fileName, { type: mime });
+  if (typeof navigator.canShare === 'function' && !navigator.canShare({ files: [file] })) {
+    return false;
+  }
+  await navigator.share({ title: title ?? fileName, files: [file] });
+  return true;
 }
 
 export function dataUrlToBytes(dataUrl: string): Uint8Array {

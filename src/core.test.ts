@@ -9,6 +9,12 @@ import { buildIcsCalendar } from './deadlines/ics';
 import { fillForm } from './forms/fill';
 import { FORM_MAPS } from './forms/maps';
 import { form94Map } from './forms/maps/form94';
+import {
+  buildDayInTheLifePdf,
+  buildDoctorCoverLetter,
+  detectFileFormat,
+  mergePacketItems,
+} from './forms/packet';
 import { sampleProfile } from './fixtures/sampleProfile';
 import { formatSsn } from './profile';
 import { GEORGIA_RULES } from './rules/ga';
@@ -256,5 +262,42 @@ describe('Official Georgia PDF form filling', () => {
         expect(lastPageText).toContain('prevent regression.');
       }
     }
+  });
+
+  it('sanitizes emojis and unicode in Day-in-the-Life & Doctor Cover Letter and never crashes on bad/encrypted attachments', async () => {
+    const profile = sampleProfile();
+    profile.child.firstName = 'Sam 🙂';
+    profile.health.dayInTheLife = 'Morning routine • “hard day” — keep going 💪\n\nEvening routine';
+
+    const story = await buildDayInTheLifePdf(profile, '12/02/2026');
+    const cover = await buildDoctorCoverLetter(profile, '12/02/2026');
+    expect((await PDFDocument.load(story)).getPageCount()).toBeGreaterThanOrEqual(1);
+    expect((await PDFDocument.load(cover)).getPageCount()).toBe(1);
+
+    // Magic-byte sniffing catches Android MIME mismatch (JPEG tagged as image/png)
+    const fakeJpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    expect(detectFileFormat(fakeJpg, 'image/png', 'photo.jpg')).toBe('jpeg');
+    expect(detectFileFormat(story, '', 'doc')).toBe('pdf');
+
+    // Valid PNG + valid PDF + corrupt JPEG + AES-256 encrypted PDF should merge without throwing
+    const png1x1 = Uint8Array.from(
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+        'base64',
+      ),
+    );
+    const mdoc = mupdf.Document.openDocument(cover, 'application/pdf').asPDF()!;
+    const encPdf = mdoc.saveToBuffer('compress,encrypt=aes-256,owner-password=secret,user-password=').asUint8Array();
+
+    const result = await mergePacketItems([
+      { name: 'Cover.pdf', bytes: cover, mime: 'application/pdf' },
+      { name: 'Photo.png', bytes: png1x1, mime: 'image/jpeg' }, // mislabeled MIME!
+      { name: 'Corrupt.jpg', bytes: fakeJpg, mime: 'image/png' },
+      { name: 'EncryptedIEP.pdf', bytes: encPdf, mime: 'application/pdf' },
+    ]);
+    const outDoc = await PDFDocument.load(result.bytes);
+    // Cover (1) + mislabeled valid PNG (1) + 2 placeholder pages = 4 pages, never crashes
+    expect(outDoc.getPageCount()).toBe(4);
+    expect(result.warnings.length).toBe(2);
   });
 });

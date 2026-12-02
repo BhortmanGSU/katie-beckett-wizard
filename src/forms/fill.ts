@@ -15,7 +15,8 @@ export function sanitize(s: string): string {
     .replace(/[\u201C\u201D]/g, '"')
     .replace(/[\u2013\u2014]/g, '-')
     .replace(/\u2026/g, '...')
-    .replace(/\r?\n/g, ' ')
+    .replace(/\u2022/g, '-')
+    .replace(/[\r\n\t]+/g, ' ')
     .replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
 }
 
@@ -197,7 +198,14 @@ export async function fillForm(template: Uint8Array | ArrayBuffer, map: FormMap,
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const pages = doc.getPages();
-  const sig = ctx.parentSignature ? await doc.embedPng(ctx.parentSignature.png) : null;
+  let sig = null;
+  if (ctx.parentSignature?.png?.length) {
+    try {
+      sig = await doc.embedPng(ctx.parentSignature.png);
+    } catch (e) {
+      console.warn(`Could not embed signature image on ${map.formId}`, e);
+    }
+  }
   const continuations: ContinuationItem[] = [];
 
   for (const f of map.fields) {

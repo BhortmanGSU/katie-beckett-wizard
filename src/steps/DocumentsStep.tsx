@@ -4,6 +4,7 @@ import { GEORGIA_RULES } from '../rules/ga';
 import type { DocumentSlot } from '../rules/types';
 import { checkDocumentFreshness, type SuggestedField } from '../docs/freshness';
 import { extractDocumentText } from '../docs/ocr';
+import { detectFileFormat } from '../forms/packet';
 import type { DeadlineDates, StoredDocument } from '../storage/db';
 
 interface Props {
@@ -50,7 +51,15 @@ export function DocumentsStep({
     try {
       const buf = await file.arrayBuffer();
       const bytes = new Uint8Array(buf);
-      const mimeType = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/png');
+      const detected = detectFileFormat(bytes, file.type, file.name);
+      const mimeType =
+        detected === 'pdf'
+          ? 'application/pdf'
+          : detected === 'jpeg'
+            ? 'image/jpeg'
+            : detected === 'png'
+              ? 'image/png'
+              : file.type || 'application/octet-stream';
       const extractedText = await extractDocumentText(bytes, mimeType, setBusyMsg);
       const freshness = checkDocumentFreshness(extractedText, slot);
       const documentDate = freshness.detectedDate ?? '';
